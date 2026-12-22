@@ -134,6 +134,8 @@ struct SearchThread<'a, H: SearchHandler> {
     best_move: Option<Move>,
 }
 
+const NMP_REDUCTION: Ply = 4;
+
 impl<H: SearchHandler> SearchThread<'_, H> {
     fn negamax<const PV_NODE: bool>(
         &mut self,
@@ -154,9 +156,10 @@ impl<H: SearchHandler> SearchThread<'_, H> {
 
         let alpha_original = alpha;
 
+        // Probe the transposition table
+
         let mut hash_move = None;
 
-        // Probe the transposition table
         if let Some(entry) = self.transposition_table.get(board) {
             if !PV_NODE
                 && entry.depth >= depth
@@ -183,9 +186,10 @@ impl<H: SearchHandler> SearchThread<'_, H> {
             return Evaluation::DRAW;
         }
 
+        let in_check = !board.checkers().is_empty();
         let mut moves = generate_moves::<false>(board);
 
-        match game_status(board, self.board_hashes, moves.is_empty()) {
+        match game_status(board, self.board_hashes, in_check, moves.is_empty()) {
             GameStatus::Won => {
                 pv_line.clear();
                 return Evaluation::mated_in(ply);
@@ -199,12 +203,36 @@ impl<H: SearchHandler> SearchThread<'_, H> {
             GameStatus::Ongoing => {}
         }
 
-        order_moves(board, &mut moves, hash_move);
-
-        let mut best_score = -Evaluation::INFINITY;
         let mut new_line = PVLine::new();
 
+        // Null move pruning
+        // TODO: Check for zugzwang
+        // TODO: Try more advanced NMP guards
+        if !in_check && depth > NMP_REDUCTION {
+            if let Some(new_board) = board.null_move() {
+                let mut null_line = PVLine::new();
+                let score = -self.negamax::<false>(
+                    &new_board,
+                    &mut null_line,
+                    -beta,
+                    -(beta - 1),
+                    depth - NMP_REDUCTION,
+                    ply + 1,
+                );
+
+                if score >= beta {
+                    pv_line.clear();
+                    return score;
+                }
+            }
+        }
+
+        // Move loop
+
+        order_moves(board, &mut moves, hash_move);
+
         let mut first_move = true;
+        let mut best_score = -Evaluation::INFINITY;
 
         for mv in moves {
             if self.info.stopped {
@@ -356,9 +384,9 @@ fn generate_moves<const CAPTURES_ONLY: bool>(board: &Board) -> Vec<Move> {
     all_moves
 }
 
-fn game_status(board: &Board, board_hashes: &[u64], no_moves: bool) -> GameStatus {
+fn game_status(board: &Board, board_hashes: &[u64], in_check: bool, no_moves: bool) -> GameStatus {
     if no_moves {
-        if board.checkers().is_empty() {
+        if !in_check {
             // Stalemates
             return GameStatus::Drawn;
         }
