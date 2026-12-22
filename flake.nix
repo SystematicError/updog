@@ -1,5 +1,5 @@
 {
-  description = "";
+  description = "Experimental UCI chess engine";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
