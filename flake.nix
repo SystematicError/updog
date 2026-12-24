@@ -25,7 +25,10 @@
         };
 
         rust = pkgs.rust-bin.stable.latest.default.override {
-          extensions = ["llvm-tools-preview"];
+          extensions = [
+            "rust-src"
+            "llvm-tools-preview"
+          ];
         };
       in {
         devShells.default = pkgs.mkShell {
@@ -34,6 +37,8 @@
             pkgs.cargo-pgo
             pkgs.gnumake
           ];
+
+          # RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
         };
       }
     );
